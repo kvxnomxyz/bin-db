@@ -125,6 +125,16 @@ def req(admin=False):
         def w(*a, **k):
             if not cur(): return err("login required", 401)
             if admin and not g.u["is_admin"]: return err("admin only", 403)
+            scopes = g.u.get("api_scopes") if isinstance(g.u, dict) else None
+            if scopes is not None:
+                p=request.path; m=request.method
+                need="read" if m=="GET" else "write"
+                if p.startswith("/api/upload") or p.startswith("/api/pastes"): need="upload"
+                elif p.startswith("/raw/"): need="download"
+                elif p.startswith("/api/cryptor"): need="encrypt" if J().get("action")=="encrypt" else "decrypt"
+                elif p.startswith("/api/convs"): need="messages"
+                elif p.startswith("/api/shares"): need="share"
+                if need not in scopes.split(","): return err("API key lacks scope: "+need,403)
             return f(*a, **k)
         w.__name__ = f.__name__; return w
     return deco
@@ -575,7 +585,9 @@ def keys(): return jsonify([dict(id=k["id"], label=k["label"], created=k["create
 @req()
 def key_new():
     if gdb().execute("select count(*) from apikeys where uid=?", (g.u["id"],)).fetchone()[0] >= 10: return err("max 10 keys")
-    t = "bdk_" + secrets.token_urlsafe(30); gdb().execute("insert into apikeys(uid,tok,label,created) values(?,?,?,?)", (g.u["id"], t, str(J().get("label", "key"))[:40], int(time.time()))); gdb().commit(); return jsonify(key=t), 201
+    j=J(); allowed={"read","write","upload","download","encrypt","decrypt","messages","share"}; scopes=sorted(set(j.get("scopes") or allowed)&allowed)
+    if not scopes:return err("select at least one API scope")
+    t="bdk_"+secrets.token_urlsafe(30);gdb().execute("insert into apikeys(uid,tok,label,created,scopes) values(?,?,?,?,?)",(g.u["id"],t,str(j.get("label","key"))[:40],int(time.time()),",".join(scopes)));gdb().commit();return jsonify(key=t,scopes=scopes),201
 
 @app.delete("/api/keys/<int:kid>")
 @req()
