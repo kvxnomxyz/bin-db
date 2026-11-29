@@ -14,12 +14,12 @@ KF = DIR + "/master.key"
 if not os.path.exists(KF):
     open(KF, "wb").write(os.urandom(32)); os.chmod(KF, 0o600)
 MASTER = open(KF, "rb").read()
-DEF_QUOTA, MAXF = 100 << 20, 2 << 30
+DEF_QUOTA, MAXF, MAX_UPLOAD = 100 << 20, 64 << 20, (1 << 63) - 1
 PAGES = {"dashboard", "messages", "communities", "projects", "search", "studio", "login", "register", "files", "edit", "friends", "profile", "dev", "settings", "admin", "tos", "privacy"}
 RESERVED = PAGES | set("api raw img static app me u www index paste pastes studio dashboard messages communities projects search".split())
 VIS = ("public", "protected", "private", "unlisted")
 app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 2 << 30
+app.config["MAX_CONTENT_LENGTH"] = 40 << 20
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 
 def gdb():
@@ -210,7 +210,9 @@ def img(un, kind):
 @req()
 def upload_init():
     j=J(); size=int(j.get("size",0)); parent=j.get("parent") or None
-    if size<1 or size>MAXF:return err("file size must be between 1 byte and 2GB",413)
+    if size<1 or size>MAX_UPLOAD:return err("invalid file size",413)
+    usage=q1("select used,quota from users where id=?",g.u["id"])
+    if size>max(0,usage["quota"]-usage["used"]):return err("quota exceeded: not enough free storage for this file",413)
     d=udb(g.u["id"])
     if parent and not d.execute("select 1 from items where id=? and kind='folder'",(parent,)).fetchone():return err("bad parent",404)
     upid=nid(); path=os.path.join(udir(g.u["id"]),"uploads",upid)
@@ -282,7 +284,7 @@ def put_file(u, d, data, name, parent, mime, vis="private", crypt=0):
 def upload():
     data = request.get_data(); name = clean(request.args.get("name")); p = request.args.get("parent") or None
     if not data: return err("empty file")
-    if len(data) > MAXF: return err("file exceeds the 2GB server limit", 413)
+    if len(data) > MAX_UPLOAD: return err("file too large", 413)
     d = udb(g.u["id"])
     if p and not d.execute("select 1 from items where id=? and kind='folder'", (p,)).fetchone(): return err("bad parent", 404)
     mime = "text/x-paste" if name.endswith(".paste") else "application/x-bindb-page" if name.endswith(".page") else mimetypes.guess_type(name)[0] or (request.content_type or "application/octet-stream").split(";")[0]
