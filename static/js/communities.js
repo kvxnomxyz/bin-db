@@ -1,0 +1,18 @@
+import {icon} from './icons.js';
+import {boot,$,api,esc,ago,ask,toast,stagger,skeleton,press,delegate,qs} from './core.js';
+const me=await boot({page:'communities'}),app=$('#app'),slug=qs.get('c');
+async function list(){app.innerHTML=skeleton(4);const cs=await api('/comms');
+ app.innerHTML=`<div class=head><h2>Communities</h2><button class=btn id=nc>${icon('plus')} New community</button></div><div class="grid wide" id=g>${cs.map(c=>`<a class=tile href="/communities?c=${c.slug}"><span class=ico>${icon('hash')}</span><b>${esc(c.name)}</b><small class=muted>${esc(c.about||'')}</small><small class=pill>${c.n} member${c.n==1?'':'s'}${c.role?' · '+c.role:''}${c.vis=='private'?' · private':''}</small></a>`).join('')||'<p class=muted>No communities yet. Create the first one.</p>'}</div>`;stagger($('#g'));
+ press($('#nc'),async()=>{const r=await ask({title:'New community',fields:[{name:'name',label:'Name'},{name:'slug',label:'Short link (a-z, 0-9, -)'},{name:'about',label:'About',req:false},{name:'vis',label:'Visibility',options:[['public','Public: anyone can join'],['private','Private: invite only']]}],ok:'Create'});if(r){const x=await api('/comms',{method:'POST',json:r});location.href='/communities?c='+x.slug}})}
+async function view(){app.innerHTML=skeleton(4);let c;try{c=await api('/comms/'+slug)}catch(e){app.innerHTML=`<div class=card><h2>Not found</h2><p class=muted>${esc(e.message)}</p></div>`;return}
+ const mod=['owner','mod'].includes(c.role);
+ app.innerHTML=`<div class=head><div><h2>${icon('hash')} ${esc(c.name)}</h2><p class=muted>${esc(c.about)}</p></div><div class=row>${c.role?`<span class=pill>${c.role}</span>${c.role!='owner'?`<button class=btn2 id=lv>Leave</button>`:''}`:`<button class=btn id=jn>${icon('plus')} Join</button>`}${mod?`<button class=btn2 id=iv>${icon('user')} Invite</button>`:''}</div></div>
+ <div class=split style="height:auto;grid-template-columns:1fr 260px"><div>${c.role?`<form class=card id=pf><label class=fld><input name=title placeholder=" " maxlength=120 required><span>Title</span></label><label class=fld><textarea name=body rows=3 placeholder=" " maxlength=8000></textarea><span>Write something…</span></label><button class=btn>${icon('check')} Post</button></form>`:''}
+ <div class=card id=ps>${c.posts.map(p=>`<div class=post data-id=${p.id}><b>${esc(p.title)}</b> ${mod||p.user==me.username?`<button data-dp style="float:right">${icon('trash')}</button>`:''}<p>${esc(p.body)}</p><small class=muted>@${esc(p.user)} · ${ago(p.at)}</small></div>`).join('')||'<p class=muted>No posts yet.</p>'}</div></div>
+ <div class=card><h3>Members · ${c.members.length}</h3>${c.members.map(m=>`<a class=res href="/${m.user}">@${esc(m.user)}<small>${m.role}</small></a>`).join('')}</div></div>`;
+ const re=()=>view();const act=(id,fn)=>$(id)&&press($(id),async()=>{await fn();re()});
+ act('#jn',()=>api(`/comms/${slug}/join`,{method:'POST'}));act('#lv',()=>api(`/comms/${slug}/leave`,{method:'POST'}));
+ $('#iv')&&press($('#iv'),async()=>{const r=await ask({title:'Invite a user',fields:[{name:'username',label:'Username'}],ok:'Invite'});if(r){await api(`/comms/${slug}/invite`,{method:'POST',json:r});toast('Added');re()}});
+ $('#pf')&&($('#pf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await api(`/comms/${slug}/posts`,{method:'POST',json:Object.fromEntries(new FormData(e.target))});re()}catch(x){toast(x.message,1);b.disabled=false}});
+ delegate($('#ps'),'[data-dp]',async b=>{await api(`/comms/${slug}/posts/${b.closest('.post').dataset.id}`,{method:'DELETE'});re()})}
+slug?view():list();

@@ -1,0 +1,6 @@
+[Unit]
+Description=BinDB (prod + dev)
+Wants=bindb-prod.service bindb-dev.service
+
+[Install]
+WantedBy=multi-user.target
