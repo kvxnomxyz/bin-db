@@ -34,12 +34,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub prerelease
+      - name: Update GitHub prerelease asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.0-cg-fix-1 bindb-CG-FIX-1.zip \
-            --target CG-FIX-1 \
-            --title "BinDB CG-FIX-1" \
-            --notes "CG-FIX-1 feature update. Includes the original installer and service files. Built after Python and JavaScript syntax validation." \
-            --prerelease
+          gh release upload v0.1.0-cg-fix-1 bindb-CG-FIX-1.zip --clobber
