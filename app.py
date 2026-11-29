@@ -937,26 +937,30 @@ def cr_key(pw, salt): return hashlib.scrypt(pw.encode(), salt=salt, n=1 << 14, r
 @app.post("/api/cryptor")
 @req()
 def cryptor():
-    j = J(); enc = j.get("action") == "encrypt"; pw = str(j.get("passphrase", ""))
-    if len(pw) < 6: return err("passphrase min 6 chars")
-    uid = g.u["id"]; d = udb(uid); done = skipped = failed = 0
+    j=J();enc=j.get("action")=="encrypt";uid=g.u["id"];d=udb(uid);key=ukey(uid);done=skipped=failed=0
     for iid in (j.get("ids") or [])[:500]:
-        for it in d.execute("with recursive t(id) as (select ? union all select i.id from items i join t on i.parent=t.id) select * from items where id in t and kind='file'", (str(iid),)).fetchall():
-            if bool(it["crypt"]) == enc: skipped += 1; continue
-            raw = unpack(uid, it["hash"])
+        roots=d.execute("with recursive t(id) as (select ? union all select i.id from items i join t on i.parent=t.id) select * from items where id in t and kind='file'",(str(iid),)).fetchall()
+        for it in roots:
+            folder=d.execute("with recursive a(id,parent) as (select id,parent from items where id=? union all select i.id,i.parent from items i join a on a.parent=i.id) select 1 from a join items x on x.id=a.id where x.cdn=1",(it["id"],)).fetchone()
+            if folder:skipped+=1;continue
+            if bool(it["crypt"])==enc:skipped+=1;continue
+            raw=unpack(uid,it["hash"])
             try:
-                if enc: salt, n = os.urandom(16), os.urandom(12); out = b"BCR1" + salt + n + AESGCM(cr_key(pw, salt)).encrypt(n, raw, b"cryptor")
-                else: out = AESGCM(cr_key(pw, raw[4:20])).decrypt(raw[20:32], raw[32:], b"cryptor")
-            except (InvalidTag, ValueError): failed += 1; continue
-            row = gdb().execute("select used,quota from users where id=?", (uid,)).fetchone()
-            try: h, disk, new = pack(uid, out, row["used"], row["quota"])
-            except OverflowError: return err("quota exceeded", 413)
-            d.execute("update items set hash=?, stored=?, crypt=? where id=?", (h, disk, int(enc), it["id"])); d.commit()
-            gdb().execute("update users set used=used+? where id=?", (new, uid)); gdb().commit()
-            if h != it["hash"]: release(uid, d, it["hash"])
-            done += 1
-    if done: log(uid, "encrypt" if enc else "decrypt", f"{'Encrypted' if enc else 'Decrypted'} {done} file(s) with Cryptor")
-    return jsonify(done=done, skipped=skipped, failed=failed)
+                if enc:
+                    n=os.urandom(12);out=b"BCR2"+n+AESGCM(key).encrypt(n,raw,b"bindb-cryptor-v2")
+                else:
+                    if not raw.startswith(b"BCR2"):failed+=1;continue
+                    out=AESGCM(key).decrypt(raw[4:16],raw[16:],b"bindb-cryptor-v2")
+            except (InvalidTag,ValueError):failed+=1;continue
+            row=q1("select used,quota from users where id=?",uid)
+            try:h,disk,new=pack(uid,out,row["used"],row["quota"])
+            except OverflowError:return err("quota exceeded",413)
+            d.execute("update items set hash=?,stored=?,crypt=? where id=?",(h,disk,int(enc),it["id"]));d.commit()
+            gdb().execute("update users set used=used+? where id=?",(new,uid));gdb().commit()
+            if h!=it["hash"]:release(uid,d,it["hash"])
+            done+=1
+    if done:log(uid,"encrypt" if enc else "decrypt",f"{'Encrypted' if enc else 'Decrypted'} {done} file(s) with account key")
+    return jsonify(done=done,skipped=skipped,failed=failed)
 
 @app.post("/api/rekey")
 @req()
