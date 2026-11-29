@@ -673,7 +673,7 @@ def msgs_get(cid):
     r = gdb().execute("select m.*,u.name un from msgs m join users u on u.id=m.uid where conv=? and m.id>? order by m.id limit 200", (cid, int(request.args.get("after", 0)))).fetchall()
     mem = [x["name"] for x in gdb().execute("select u.name from cmem m join users u on u.id=m.uid where conv=?", (cid,))]
     receipts=gdb().execute("select m.id,max(r.delivered) delivered,max(r.seen) seen from msgs m left join msg_receipts r on r.msg=m.id where m.conv=? and m.uid=? group by m.id order by m.id desc limit 200",(cid,g.u["id"])).fetchall()
-    return jsonify(members=mem, receipts=[dict(id=x["id"],delivered=bool(x["delivered"]),seen=bool(x["seen"])) for x in receipts], msgs=[dict(id=m["id"], user=m["un"], body=unseal(f"conv-{cid}", m["body"]), at=m["created"], delivered=bool(q1("select 1 from msg_receipts where msg=? and delivered is not null",(m["id"],))), seen=bool(q1("select 1 from msg_receipts where msg=? and seen is not null",(m["id"],)))) for m in r])
+    return jsonify(members=mem, receipts=[dict(id=x["id"],delivered=bool(x["delivered"]),seen=bool(x["seen"])) for x in receipts], msgs=[dict(id=m["id"], user=m["un"], body=unseal(f"conv-{cid}", m["body"]), at=m["created"], delivered=bool(q1("select 1 from msg_receipts where msg=? and delivered is not null",m["id"])), seen=bool(q1("select 1 from msg_receipts where msg=? and seen is not null",m["id"]))) for m in r])
 
 @app.post("/api/convs/<int:cid>/msgs")
 @req()
