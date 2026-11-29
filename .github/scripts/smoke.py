@@ -1,5 +1,6 @@
-import os, tempfile
+import os, sys, tempfile
 
+sys.path.insert(0, os.getcwd())
 os.environ["BINDB_DIR"] = tempfile.mkdtemp(prefix="bindb-smoke-")
 import app as bindb
 
