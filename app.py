@@ -629,11 +629,13 @@ def now(): return int(time.time())
 @req()
 def convs():
     out = []; me_ = g.u["id"]
-    for c in gdb().execute("select c.* from convs c join cmem m on m.conv=c.id where m.uid=?", (me_,)).fetchall():
+    conversations=gdb().execute("select c.* from convs c join cmem m on m.conv=c.id where m.uid=?", (me_,)).fetchall()
+    for c in conversations:
+        gdb().execute("update msg_receipts set delivered=coalesce(delivered,?) where uid=? and msg in (select id from msgs where conv=?)",(now(),me_,c["id"]))
         nm = c["name"] if c["kind"] == "group" else (q1("select u.name from cmem m join users u on u.id=m.uid where m.conv=? and m.uid!=?", c["id"], me_) or ["?"])[0]
         l = q1("select * from msgs where conv=? order by id desc limit 1", c["id"])
         out.append(dict(id=c["id"], kind=c["kind"], name=nm, last=unseal(f"conv-{c['id']}", l["body"])[:60] if l else "", at=l["created"] if l else c["created"]))
-    return jsonify(sorted(out, key=lambda x: -x["at"]))
+    gdb().commit();return jsonify(sorted(out, key=lambda x: -x["at"]))
 
 @app.post("/api/convs")
 @req()
@@ -668,7 +670,7 @@ def msgs_get(cid):
     mark_seen(cid,g.u["id"]);gdb().commit()
     r = gdb().execute("select m.*,u.name un from msgs m join users u on u.id=m.uid where conv=? and m.id>? order by m.id limit 200", (cid, int(request.args.get("after", 0)))).fetchall()
     mem = [x["name"] for x in gdb().execute("select u.name from cmem m join users u on u.id=m.uid where conv=?", (cid,))]
-    return jsonify(members=mem, msgs=[dict(id=m["id"], user=m["un"], body=unseal(f"conv-{cid}", m["body"]), at=m["created"], seen=bool(q1("select 1 from msg_receipts where msg=? and seen is not null",(m["id"],)))) for m in r])
+    return jsonify(members=mem, msgs=[dict(id=m["id"], user=m["un"], body=unseal(f"conv-{cid}", m["body"]), at=m["created"], delivered=bool(q1("select 1 from msg_receipts where msg=? and delivered is not null",(m["id"],))), seen=bool(q1("select 1 from msg_receipts where msg=? and seen is not null",(m["id"],)))) for m in r])
 
 @app.post("/api/convs/<int:cid>/msgs")
 @req()
