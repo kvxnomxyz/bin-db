@@ -470,7 +470,8 @@ def raw(un, key):
     if not o: abort(404)
     d = udb(o["id"]); it = find(d, key); v = cur()
     if not it or it["kind"] != "file" or can(o, d, it, v, request.args.get("pw") or request.headers.get("X-Item-Pw")) != "ok": abort(404)
-    dl = request.args.get("dl") == "1"
+    if v and v.get("api_scopes") is not None and "download" not in v["api_scopes"].split(","): abort(403)
+    dl = request.args.get("dl") == "1
     if dl and v and v["id"] == o["id"]: log(o["id"], "download", it["name"])
     return serve(o, it, "dl" if dl else "view")
 
@@ -583,7 +584,7 @@ def me_del():
 # ---- dev keys + admin ----
 @app.get("/api/keys")
 @req()
-def keys(): return jsonify([dict(id=k["id"], label=k["label"], created=k["created"], tail=k["tok"][-4:]) for k in gdb().execute("select * from apikeys where uid=?", (g.u["id"],))])
+def keys(): return jsonify([dict(id=k["id"], label=k["label"], created=k["created"], tail=k["tok"][-4:], scopes=k["scopes"].split(",")) for k in gdb().execute("select * from apikeys where uid=?", (g.u["id"],))])
 
 @app.post("/api/keys")
 @req()
