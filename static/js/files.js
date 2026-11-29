@@ -1,6 +1,6 @@
 import {icon,VIS_ICON} from './icons.js';
 import {boot,$,api,qs,esc,fmt,ico,toast,modal,ask,stagger,skeleton,press,spin,delegate,sleep,up,dl,cryptor} from './core.js';
-const me=await boot({page:'files'}),app=$('#app');let cwd=qs.get('d')||null,items=[],sel=new Set(),favs=new Set();
+const me=await boot({page:'files',back:false}),app=$('#app');let cwd=qs.get('d')||null,items=[],sel=new Set(),favs=new Set();
 const href=i=>i.kind=='folder'?`href="/files?d=${i.id}"`:i.mime=='text/x-paste'?`href="/edit?id=${i.id}"`:i.mime=='application/x-bindb-page'?`href="/studio?id=${i.id}"`:'href=# data-o';
 const row=i=>`<div class=item data-id=${i.id}><input type=checkbox data-sel ${sel.has(i.id)?'checked':''}><span class=ico>${ico(i)}</span><a class=nm ${href(i)}>${esc(i.name)}</a>
 <small class=muted>${i.kind=='file'?fmt(i.size)+(i.stored<i.size&&!i.crypt?' → '+fmt(i.stored):''):''}</small>${i.crypt?`<span class="vi t-archive" title="Encrypted with Cryptor">${icon('cryptor')}</span>`:''}
@@ -14,7 +14,7 @@ async function pwdlg(id){const r=await ask({title:'Change password',text:'New pa
 function bulk(){const b=$('#bulk');b.hidden=!sel.size;$('#bn').textContent=sel.size+' selected'}
 async function load(){app.innerHTML=skeleton(5);const [r,m,f]=await Promise.all([api('/items'+(cwd?'?parent='+cwd:'')),api('/me'),api('/favs')]);items=r.items;favs=new Set(f.filter(x=>x.owner==me.username).map(x=>x.item));sel=new Set([...sel].filter(i=>items.some(x=>x.id==i)));
  app.innerHTML=`<div class=head><h2>Files</h2><div class=row><button class=btn2 id=nf>${icon('folderplus')} Folder</button><a class=btn2 href="/edit${cwd?'?parent='+cwd:''}">${icon('paste')} Paste</a><a class=btn2 href="/studio${cwd?'?parent='+cwd:''}">${icon('layout')} Page</a><button class=btn id=ub>${icon('upload')} Upload</button><input id=up type=file multiple hidden></div></div>
- <div class=crumbs><a href="/files">Home</a>${r.path.map(p=>` / <a href="/files?d=${p.id}">${esc(p.name)}</a>`).join('')}</div>
+ <div class=crumbs>${cwd?`<a href="/files${r.path.length>1?"?d="+r.path[r.path.length-2].id:""}">..</a> / `:""}<a href="/files">Home</a>${r.path.map(p=>` / <a href="/files?d=${p.id}">${esc(p.name)}</a>`).join('')}</div>
  <div class=quota><div style="width:0"></div></div><small>${fmt(m.used)} of ${fmt(m.quota)} used</small>
  <div id=bulk class="card row" hidden style="margin:.8rem 0;padding:.6rem .9rem"><b id=bn></b><span style="flex:1"></span><button class=btn2 data-bz>${icon('archive')} Download zip</button><button class=btn2 data-bc>${icon('cryptor')} Cryptor</button><button class="btn2" data-bd>${icon('trash')} Delete</button><button class=btn2 data-bx>${icon('x')}</button></div>
  <div id=drop class=list style="margin-top:.8rem">${items.map(row).join('')||'<p class=muted style="padding:1rem">Empty. Drop files here, or create a paste or page.</p>'}</div>
