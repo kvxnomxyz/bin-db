@@ -1,0 +1,35 @@
+name: Build BinDB package
+on:
+  push:
+    branches: [CG-FIX-1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: CG-FIX-1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Python
+        run: python -m py_compile app.py
+      - name: Validate JavaScript syntax
+        shell: bash
+        run: |
+          set -e
+          for f in static/js/*.js; do node --input-type=module --check < "$f"; done
+      - name: Build source ZIP
+        run: zip -r bindb-CG-FIX-1.zip . -x '.git/*' '.github/*'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bindb-CG-FIX-1
+          path: bindb-CG-FIX-1.zip
+          if-no-files-found: error
+          retention-days: 30
