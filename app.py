@@ -135,9 +135,10 @@ def req(admin=False):
                 if p.startswith("/api/upload") or p.startswith("/api/pastes"): need="upload"
                 elif p.startswith("/raw/"): need="download"
                 elif p.startswith("/api/cryptor"): need="encrypt" if J().get("action")=="encrypt" else "decrypt"
-                elif p.startswith("/api/convs"): need="messages"
+                elif p.startswith("/api/convs"): need="messages.read" if m=="GET" else "messages.write"
                 elif p.startswith("/api/shares"): need="share"
-                if need not in scopes.split(","): return err("API key lacks scope: "+need,403)
+                granted=scopes.split(",")
+                if need not in granted and not (need.startswith("messages.") and "messages" in granted): return err("API key lacks scope: "+need,403)
             return f(*a, **k)
         w.__name__ = f.__name__; return w
     return deco
@@ -592,7 +593,7 @@ def keys(): return jsonify([dict(id=k["id"], label=k["label"], created=k["create
 @req()
 def key_new():
     if gdb().execute("select count(*) from apikeys where uid=?", (g.u["id"],)).fetchone()[0] >= 10: return err("max 10 keys")
-    j=J(); allowed={"read","write","upload","download","encrypt","decrypt","messages","share"}; scopes=sorted(set(j.get("scopes") or allowed)&allowed)
+    j=J(); allowed={"read","write","upload","download","encrypt","decrypt","messages","messages.read","messages.write","share"}; scopes=sorted(set(j.get("scopes") or allowed)&allowed)
     if not scopes:return err("select at least one API scope")
     t="bdk_"+secrets.token_urlsafe(30);gdb().execute("insert into apikeys(uid,tok,label,created,scopes) values(?,?,?,?,?)",(g.u["id"],t,str(j.get("label","key"))[:40],int(time.time()),",".join(scopes)));gdb().commit();return jsonify(key=t,scopes=scopes),201
 
@@ -636,7 +637,8 @@ def convs():
         gdb().execute("update msg_receipts set delivered=coalesce(delivered,?) where uid=? and msg in (select id from msgs where conv=?)",(now(),me_,c["id"]))
         nm = c["name"] if c["kind"] == "group" else (q1("select u.name from cmem m join users u on u.id=m.uid where m.conv=? and m.uid!=?", c["id"], me_) or ["?"])[0]
         l = q1("select * from msgs where conv=? order by id desc limit 1", c["id"])
-        out.append(dict(id=c["id"], kind=c["kind"], name=nm, last=unseal(f"conv-{c['id']}", l["body"])[:60] if l else "", at=l["created"] if l else c["created"]))
+        unread=q1("select count(*) from msgs m where m.conv=? and m.uid!=? and not exists(select 1 from msg_receipts r where r.msg=m.id and r.uid=? and r.seen is not null)",c["id"],me_,me_)[0]
+        out.append(dict(id=c["id"], kind=c["kind"], name=nm, last=unseal(f"conv-{c['id']}", l["body"])[:60] if l else "", at=l["created"] if l else c["created"], unread=unread))
     gdb().commit();return jsonify(sorted(out, key=lambda x: -x["at"]))
 
 @app.post("/api/convs")
