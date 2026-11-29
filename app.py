@@ -53,7 +53,10 @@ CREATE TABLE IF NOT EXISTS apikeys(id INTEGER PRIMARY KEY, uid INT, tok TEXT UNI
 CREATE TABLE IF NOT EXISTS friends(a INT, b INT, status TEXT, since INT, a_close INT DEFAULT 0, b_close INT DEFAULT 0, PRIMARY KEY(a,b));
 CREATE TABLE IF NOT EXISTS convs(id INTEGER PRIMARY KEY, kind TEXT, name TEXT, owner INT, created INT);
 CREATE TABLE IF NOT EXISTS cmem(conv INT, uid INT, PRIMARY KEY(conv,uid));
-CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY, conv INT, uid INT, body BLOB, created INT);\nCREATE TABLE IF NOT EXISTS msg_receipts(msg INT, uid INT, delivered INT, seen INT, PRIMARY KEY(msg,uid));\nCREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY, uid INT, name TEXT, parent TEXT, mime TEXT, size INT, path TEXT, created INT);\nCREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY, token TEXT UNIQUE, owner INT, recipient INT, item TEXT, mode TEXT, status TEXT, created INT);
+CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY, conv INT, uid INT, body BLOB, created INT);
+CREATE TABLE IF NOT EXISTS msg_receipts(msg INT, uid INT, delivered INT, seen INT, PRIMARY KEY(msg,uid));
+CREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY, uid INT, name TEXT, parent TEXT, mime TEXT, size INT, path TEXT, created INT);
+CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY, token TEXT UNIQUE, owner INT, recipient INT, item TEXT, mode TEXT, status TEXT, created INT);
 CREATE TABLE IF NOT EXISTS comms(id INTEGER PRIMARY KEY, slug TEXT UNIQUE COLLATE NOCASE, name TEXT, about TEXT, vis TEXT, owner INT, created INT);
 CREATE TABLE IF NOT EXISTS cmm(comm INT, uid INT, role TEXT, PRIMARY KEY(comm,uid));
 CREATE TABLE IF NOT EXISTS cposts(id INTEGER PRIMARY KEY, comm INT, uid INT, title TEXT, body BLOB, created INT);
@@ -239,7 +242,8 @@ def upload_finish(upid):
     os.remove(r["path"]);gdb().execute("delete from uploads where id=?",(upid,));gdb().commit()
     log(g.u["id"],"upload",r["name"]);return jsonify(id=i),201
 
-\n# ---- items ----
+
+# ---- items ----
 def clean(n): return re.sub(r"[/\\]", "_", str(n or "").strip())[:120] or "untitled"
 def nid(): return secrets.token_urlsafe(6)
 def idict(i): return {k: i[k] for k in ("id", "parent", "name", "kind", "vis", "mime", "size", "stored", "created", "crypt", "cdn", "site")}
@@ -655,7 +659,8 @@ def in_conv(cid): return q1("select c.* from convs c join cmem m on m.conv=c.id 
 
 def mark_seen(cid,uid):
     gdb().execute("insert into msg_receipts(msg,uid,delivered,seen) select id,?,?,? from msgs where conv=? and uid!=? on conflict(msg,uid) do update set delivered=coalesce(msg_receipts.delivered,excluded.delivered),seen=excluded.seen",(uid,now(),now(),cid,uid))
-\n@app.get("/api/convs/<int:cid>/msgs")
+
+@app.get("/api/convs/<int:cid>/msgs")
 @req()
 def msgs_get(cid):
     if not in_conv(cid): return err("not found", 404)
@@ -735,7 +740,8 @@ def share_content(sid):
     response.headers["Content-Disposition"]="attachment; filename*=UTF-8''"+quote(it["name"])
     return response
 
-\n# ---- communities ----
+
+# ---- communities ----
 def crole(cid): r = q1("select role from cmm where comm=? and uid=?", cid, g.u["id"]); return r and r[0]
 def comm_get(slug):
     c = q1("select * from comms where slug=?", slug)
