@@ -78,7 +78,7 @@ export async function up(file,parent){if(file.size<=32<<20)return upSmall(file,p
 export async function dl(url,name,o={}){const t=T.add('download',name);try{const r=await fetch(url,{credentials:'same-origin',...o});if(!r.ok){let j={};try{j=await r.json()}catch{}throw new Error(j.error||r.statusText)}
  const L=+r.headers.get('Content-Length')||0,rd=r.body.getReader(),ch=[];let n=0;for(;;){const {done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;if(L)T.set(t,n/L*100)}
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(ch));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);T.set(t,100,'done')}catch(e){T.set(t,t.p,'fail');throw e}}
-export async function cryptor(action,ids,label){const t=T.add(action,label);try{const r=await api('/cryptor',{method:'POST',json:{action,ids}});T.set(t,100,'done');return r}catch(e){T.set(t,t.p,'fail');throw e}}
+export async function cryptor(action,ids,label,passphrase=''){const t=T.add(action,label);try{const r=await api('/cryptor',{method:'POST',json:{action,ids,passphrase}});T.set(t,100,'done');return r}catch(e){T.set(t,t.p,'fail');throw e}}
 const AC=(()=>{try{return JSON.parse(localStorage.avc||'{}')}catch{return{}}})(),avs=()=>{try{localStorage.avc=JSON.stringify(AC)}catch{}};
 export const clearAv=n=>{delete AC[n];avs()};
 document.addEventListener('load',e=>{const i=e.target;if(i.tagName!='IMG'||!i.dataset.av||i.src.startsWith('data:'))return;try{const c=document.createElement('canvas'),s=Math.min(96,i.naturalWidth);c.width=c.height=s;c.getContext('2d').drawImage(i,0,0,s,s);AC[i.dataset.av]={d:c.toDataURL('image/webp',.8),t:Date.now()};avs()}catch{}},true);
