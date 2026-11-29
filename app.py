@@ -972,7 +972,7 @@ def cr_key(pw, salt): return hashlib.scrypt(pw.encode(), salt=salt, n=1 << 14, r
 @app.post("/api/cryptor")
 @req()
 def cryptor():
-    j=J();enc=j.get("action")=="encrypt";uid=g.u["id"];d=udb(uid);key=ukey(uid);done=skipped=failed=0
+    j=J();enc=j.get("action")=="encrypt";pw=str(j.get("passphrase",""));uid=g.u["id"];d=udb(uid);key=ukey(uid);done=skipped=failed=0
     for iid in (j.get("ids") or [])[:500]:
         roots=d.execute("with recursive t(id) as (select ? union all select i.id from items i join t on i.parent=t.id) select * from items where id in t and kind='file'",(str(iid),)).fetchall()
         for it in roots:
@@ -984,8 +984,9 @@ def cryptor():
                 if enc:
                     n=os.urandom(12);out=b"BCR2"+n+AESGCM(key).encrypt(n,raw,b"bindb-cryptor-v2")
                 else:
-                    if not raw.startswith(b"BCR2"):failed+=1;continue
-                    out=AESGCM(key).decrypt(raw[4:16],raw[16:],b"bindb-cryptor-v2")
+                    if raw.startswith(b"BCR2"):out=AESGCM(key).decrypt(raw[4:16],raw[16:],b"bindb-cryptor-v2")
+                    elif raw.startswith(b"BCR1") and len(pw)>=6:out=AESGCM(cr_key(pw,raw[4:20])).decrypt(raw[20:32],raw[32:],b"cryptor")
+                    else:failed+=1;continue
             except (InvalidTag,ValueError):failed+=1;continue
             row=q1("select used,quota from users where id=?",uid)
             try:h,disk,new=pack(uid,out,row["used"],row["quota"])
