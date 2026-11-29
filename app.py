@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS apikeys(id INTEGER PRIMARY KEY, uid INT, tok TEXT UNI
 CREATE TABLE IF NOT EXISTS friends(a INT, b INT, status TEXT, since INT, a_close INT DEFAULT 0, b_close INT DEFAULT 0, PRIMARY KEY(a,b));
 CREATE TABLE IF NOT EXISTS convs(id INTEGER PRIMARY KEY, kind TEXT, name TEXT, owner INT, created INT);
 CREATE TABLE IF NOT EXISTS cmem(conv INT, uid INT, PRIMARY KEY(conv,uid));
-CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY, conv INT, uid INT, body BLOB, created INT);\nCREATE TABLE IF NOT EXISTS msg_receipts(msg INT, uid INT, delivered INT, seen INT, PRIMARY KEY(msg,uid));\nCREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY, uid INT, name TEXT, parent TEXT, mime TEXT, size INT, path TEXT, created INT);
+CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY, conv INT, uid INT, body BLOB, created INT);\nCREATE TABLE IF NOT EXISTS msg_receipts(msg INT, uid INT, delivered INT, seen INT, PRIMARY KEY(msg,uid));\nCREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY, uid INT, name TEXT, parent TEXT, mime TEXT, size INT, path TEXT, created INT);\nCREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY, token TEXT UNIQUE, owner INT, recipient INT, item TEXT, mode TEXT, status TEXT, created INT);
 CREATE TABLE IF NOT EXISTS comms(id INTEGER PRIMARY KEY, slug TEXT UNIQUE COLLATE NOCASE, name TEXT, about TEXT, vis TEXT, owner INT, created INT);
 CREATE TABLE IF NOT EXISTS cmm(comm INT, uid INT, role TEXT, PRIMARY KEY(comm,uid));
 CREATE TABLE IF NOT EXISTS cposts(id INTEGER PRIMARY KEY, comm INT, uid INT, title TEXT, body BLOB, created INT);
@@ -664,7 +664,60 @@ def conv_add(cid):
 @req()
 def conv_leave(cid): gdb().execute("delete from cmem where conv=? and uid=?", (cid, g.u["id"])); gdb().commit(); return "", 204
 
-# ---- communities ----
+
+# ---- cloud shares: access references owner storage; send copies on acceptance ----
+@app.post("/api/shares")
+@req()
+def share_create():
+    j=J(); recipient=urow(str(j.get("username",""))); mode=j.get("mode"); iid=str(j.get("item",""))
+    if not recipient or recipient["id"]==g.u["id"] or mode not in ("access","send"):return err("choose a valid recipient and share mode")
+    d=udb(g.u["id"]);it=d.execute("select * from items where id=? and kind='file'",(iid,)).fetchone()
+    if not it:return err("file not found",404)
+    if not isfriend(g.u["id"],recipient["id"]):return err("cloud sharing is limited to friends",403)
+    sid=nid();token=secrets.token_urlsafe(24)
+    gdb().execute("insert into shares(id,token,owner,recipient,item,mode,status,created) values(?,?,?,?,?,?,?,?)",(sid,token,g.u["id"],recipient["id"],iid,mode,"pending",now()));gdb().commit()
+    return jsonify(id=sid,token=token),201
+
+@app.get("/api/shares")
+@req()
+def shares_list():
+    rows=gdb().execute("select s.*,u.name owner_name from shares s join users u on u.id=s.owner where s.recipient=? and s.status='pending' order by s.created desc",(g.u["id"],)).fetchall()
+    return jsonify([dict(id=x["id"],owner=x["owner_name"],mode=x["mode"],created=x["created"],item=(udb(x["owner"]).execute("select name,size,mime from items where id=?",(x["item"],)).fetchone() or {"name":"Unavailable","size":0,"mime":""})["name"]) for x in rows])
+
+@app.post("/api/shares/<sid>/respond")
+@req()
+def share_respond(sid):
+    j=J();r=q1("select * from shares where id=? and recipient=? and status='pending'",sid,g.u["id"])
+    if not r:return err("share request not found",404)
+    if j.get("accept") is not True:
+        gdb().execute("update shares set status='declined' where id=?",(sid,));gdb().commit();return jsonify(ok=True)
+    owner=q1("select * from users where id=?",r["owner"]);od=udb(r["owner"]);it=od.execute("select * from items where id=? and kind='file'",(r["item"],)).fetchone()
+    if not owner or not it:return err("shared file is no longer available",404)
+    if r["mode"]=="send":
+        data=unpack(r["owner"],it["hash"])
+        if it["crypt"] and data.startswith(b"BCR2"):
+            data=AESGCM(ukey(r["owner"])).decrypt(data[4:16],data[16:],b"bindb-cryptor-v2")
+        rd=udb(g.u["id"])
+        try:put_file(g.u,rd,data,it["name"],None,it["mime"] or "application/octet-stream")
+        except OverflowError:return err("not enough free storage to accept this file",413)
+        gdb().execute("update shares set status='accepted' where id=?",(sid,))
+    else:gdb().execute("update shares set status='accepted' where id=?",(sid,))
+    gdb().commit();return jsonify(ok=True,mode=r["mode"],url="/api/shares/"+sid+"/content")
+
+@app.get("/api/shares/<sid>/content")
+@req()
+def share_content(sid):
+    r=q1("select * from shares where id=? and recipient=? and status='accepted'",sid,g.u["id"])
+    if not r:return err("shared file not found",404)
+    owner=q1("select * from users where id=?",r["owner"]);it=udb(r["owner"]).execute("select * from items where id=?",(r["item"],)).fetchone()
+    if not owner or not it:return err("shared file unavailable",404)
+    data=unpack(r["owner"],it["hash"])
+    if it["crypt"] and data.startswith(b"BCR2"):data=AESGCM(ukey(r["owner"])).decrypt(data[4:16],data[16:],b"bindb-cryptor-v2")
+    response=Response(data,mimetype=it["mime"] or "application/octet-stream")
+    response.headers["Content-Disposition"]="attachment; filename*=UTF-8''"+quote(it["name"])
+    return response
+
+\n# ---- communities ----
 def crole(cid): r = q1("select role from cmm where comm=? and uid=?", cid, g.u["id"]); return r and r[0]
 def comm_get(slug):
     c = q1("select * from comms where slug=?", slug)
