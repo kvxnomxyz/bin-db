@@ -21,7 +21,8 @@ conversation = a.post("/api/convs", json={"kind": "dm", "username": "smokebob"})
 assert conversation.status_code in (200, 201), conversation.get_data(as_text=True)
 cid = conversation.json["id"]
 assert a.post(f"/api/convs/{cid}/msgs", json={"body": "receipt test"}).status_code == 201
-assert b.get("/api/convs").status_code == 200
+conversation_list=b.get("/api/convs")
+assert conversation_list.status_code == 200 and conversation_list.json[0]["unread"] == 1
 messages = b.get(f"/api/convs/{cid}/msgs").json["msgs"]
 assert messages and messages[0]["body"] == "receipt test"
 receipts = a.get(f"/api/convs/{cid}/msgs").json["receipts"]
@@ -46,6 +47,10 @@ limited = app.test_client()
 limited.environ_base["HTTP_AUTHORIZATION"] = "Bearer " + key.json["key"]
 assert limited.get("/api/me").status_code == 200
 assert limited.post("/api/upload/init", json={"name": "blocked", "size": 1}).status_code == 403
+read_key=a.post("/api/keys",json={"label":"message-reader","scopes":["messages.read"]})
+reader=app.test_client();reader.environ_base["HTTP_AUTHORIZATION"]="Bearer "+read_key.json["key"]
+assert reader.get("/api/convs").status_code==200
+assert reader.post("/api/convs",json={"kind":"dm","username":"smokebob"}).status_code==403
 
 before = b.get("/api/me").json["used"]
 share = a.post("/api/shares", json={"item": item_id, "username": "smokebob", "mode": "send"})
