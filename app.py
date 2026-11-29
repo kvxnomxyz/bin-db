@@ -49,7 +49,7 @@ c0 = sqlite3.connect(DIR + "/global.sqlite")
 c0.executescript("""CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE, pw TEXT, bio TEXT DEFAULT '',
   is_admin INT DEFAULT 0, banned INT DEFAULT 0, quota INT, used INT DEFAULT 0, av TEXT, bn TEXT, created INT);
 CREATE TABLE IF NOT EXISTS sessions(tok TEXT PRIMARY KEY, uid INT, created INT);
-CREATE TABLE IF NOT EXISTS apikeys(id INTEGER PRIMARY KEY, uid INT, tok TEXT UNIQUE, label TEXT, created INT);
+CREATE TABLE IF NOT EXISTS apikeys(id INTEGER PRIMARY KEY, uid INT, tok TEXT UNIQUE, label TEXT, created INT, scopes TEXT DEFAULT 'read,write,upload,download,encrypt,decrypt,messages,share');
 CREATE TABLE IF NOT EXISTS friends(a INT, b INT, status TEXT, since INT, a_close INT DEFAULT 0, b_close INT DEFAULT 0, PRIMARY KEY(a,b));
 CREATE TABLE IF NOT EXISTS convs(id INTEGER PRIMARY KEY, kind TEXT, name TEXT, owner INT, created INT);
 CREATE TABLE IF NOT EXISTS cmem(conv INT, uid INT, PRIMARY KEY(conv,uid));
@@ -63,6 +63,8 @@ CREATE TABLE IF NOT EXISTS pdocs(id INTEGER PRIMARY KEY, proj INT, name TEXT, bo
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, uid INT, ts INT, kind TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS favs(uid INT, owner TEXT, item TEXT, name TEXT, PRIMARY KEY(uid,owner,item));""")
 try: c0.execute("ALTER TABLE users ADD COLUMN kver INT DEFAULT 0")
+except sqlite3.OperationalError: pass
+try: c0.execute("ALTER TABLE apikeys ADD COLUMN scopes TEXT DEFAULT 'read,write,upload,download,encrypt,decrypt,messages,share'")
 except sqlite3.OperationalError: pass
 c0.commit(); c0.close()
 
@@ -111,6 +113,10 @@ def cur():
         q = "select u.* from apikeys k join users u on u.id=k.uid where k.tok=?" if t.startswith("bdk_") else \
             "select u.* from sessions s join users u on u.id=s.uid where s.tok=?"
         u = gdb().execute(q, (t,)).fetchone()
+        if u and t.startswith("bdk_"):
+            u = dict(u); kr = gdb().execute("select scopes from apikeys where tok=?", (t,)).fetchone(); u["api_scopes"] = kr["scopes"] if kr else ""
+        elif u:
+            u = dict(u); u["api_scopes"] = None
         if u and u["banned"]: u = None
     g.u = u; return u
 
