@@ -1,7 +1,7 @@
 import {icon} from './icons.js';
 import {boot,$,api,esc,ago,ask,toast,press} from './core.js';
 const me=await boot({page:'messages'}),app=$('#app');let cur=null,last=0,poll=null;
-const line=m=>`<div class="msg ${m.user==me.username?'me':''}"><small>${m.user==me.username?'You':'@'+esc(m.user)} · ${ago(m.at)}</small><div>${esc(m.body)}</div></div>`;
+const line=m=>`<div class="msg ${m.user==me.username?'me':''}"><small>${m.user==me.username?'You':'@'+esc(m.user)} · ${ago(m.at)} ${m.user==me.username?(m.seen?'· Seen':m.delivered?'· Delivered':'· Sent'):''}</small><div>${esc(m.body)}</div></div>`;
 async function list(){const cs=await api('/convs');$('#sd').innerHTML=cs.map(c=>`<a href=# class="item conv ${c.id==cur?'on':''}" data-c=${c.id}><span class=ico>${icon(c.kind=='group'?'users':'user')}</span><div style="flex:1;min-width:0"><div class=nm>${esc(c.name)}</div><small class=muted>${esc(c.last)}</small></div><small class=muted>${ago(c.at)}</small></a>`).join('')||'<p class=muted style="padding:1rem">No chats yet. You can message friends.</p>';return cs}
 async function open(id,name){cur=id;last=0;clearInterval(poll);$('#sp').classList.add('open');$('#tt').textContent=name||'';$('#cf').hidden=false;$('#lv').hidden=false;$('#ms').innerHTML='';await pull(true);poll=setInterval(()=>pull(false),3000);list()}
 async function pull(first){if(!cur)return;const r=await api(`/convs/${cur}/msgs?after=${last}`).catch(()=>null);if(!r)return;if(first&&!$('#tt').textContent)$('#tt').textContent=r.members.filter(x=>x!=me.username).join(', ')||'Chat';
