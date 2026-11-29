@@ -731,6 +731,7 @@ def share_respond(sid):
         data=unpack(r["owner"],it["hash"])
         if it["crypt"] and data.startswith(b"BCR2"):
             data=AESGCM(ukey(r["owner"])).decrypt(data[4:16],data[16:],b"bindb-cryptor-v2")
+        elif it["crypt"]:return err("decrypt this legacy Cryptor file with its old passphrase before sharing",409)
         rd=udb(g.u["id"])
         try:put_file(g.u,rd,data,it["name"],None,it["mime"] or "application/octet-stream")
         except OverflowError:return err("not enough free storage to accept this file",413)
@@ -747,6 +748,7 @@ def share_content(sid):
     if not owner or not it:return err("shared file unavailable",404)
     data=unpack(r["owner"],it["hash"])
     if it["crypt"] and data.startswith(b"BCR2"):data=AESGCM(ukey(r["owner"])).decrypt(data[4:16],data[16:],b"bindb-cryptor-v2")
+    elif it["crypt"]:return err("decrypt this legacy Cryptor file with its old passphrase before sharing",409)
     response=Response(data,mimetype=it["mime"] or "application/octet-stream")
     response.headers["Content-Disposition"]="attachment; filename*=UTF-8''"+quote(it["name"])
     return response
