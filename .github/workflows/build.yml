@@ -1,4 +1,4 @@
-name: Build and validate BinDB package
+name: Build and validate BinDB package (latest)
 on:
   push:
     branches: [CG-FIX-1]
