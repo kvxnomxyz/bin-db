@@ -4,7 +4,7 @@ on:
     branches: [CG-FIX-1]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   package:
     runs-on: ubuntu-latest
@@ -26,10 +26,20 @@ jobs:
           set -e
           for f in static/js/*.js; do node --input-type=module --check < "$f"; done
       - name: Build source ZIP
-        run: zip -r bindb-CG-FIX-1.zip . -x '.git/*' '.github/*'
+        run: zip -r bindb-CG-FIX-1.zip . -x '.git/*' '__pycache__/*' '*.pyc'
       - uses: actions/upload-artifact@v4
         with:
           name: bindb-CG-FIX-1
           path: bindb-CG-FIX-1.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0-cg-fix-1 bindb-CG-FIX-1.zip \
+            --target CG-FIX-1 \
+            --title "BinDB CG-FIX-1" \
+            --notes "CG-FIX-1 feature update. Includes the original installer and service files. Built after Python and JavaScript syntax validation." \
+            --prerelease
