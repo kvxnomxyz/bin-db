@@ -70,7 +70,7 @@ const upSmall=(file,parent)=>new Promise((res,rej)=>{const t=T.add('upload',file
  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch{}if(x.status<300){T.set(t,100,'done');res(j)}else{T.set(t,t.p,'fail');rej(new Error(j.error||'upload failed'))}};x.onerror=()=>{T.set(t,t.p,'fail');rej(new Error('network error'))};x.send(file)});
 const putChunk=(id,off,blob,cb)=>new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open('PUT',`/api/upload/${id}?off=${off}`);x.upload.onprogress=e=>cb(e.loaded);
  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch{}x.status<300?res(j):rej(new Error(j.error||'chunk failed'))};x.onerror=()=>rej(new Error('network error'));x.send(blob)});
-/* any size: files over 32MB go up in 8MB chunks, so they only have to fit in your free space */
+/* Files over 32MB use resumable 8MB chunks; server quota is checked at finalization. */
 export async function up(file,parent){if(file.size<=32<<20)return upSmall(file,parent);const t=T.add('upload',file.name);
  try{const i=await api('/upload/init',{method:'POST',json:{name:file.name,parent,size:file.size,mime:file.type}}),C=i.chunk;let off=0;
   while(off<file.size){const b=file.slice(off,off+C);let tries=0;for(;;){try{await putChunk(i.id,off,b,l=>T.set(t,(off+l)/file.size*100));break}catch(e){if(++tries>3)throw e;await sleep(800*tries)}}off+=b.size}
