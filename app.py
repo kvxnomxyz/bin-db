@@ -677,7 +677,10 @@ def msgs_get(cid):
 def msg_send(cid):
     b = str(J().get("body", "")).strip()
     if not in_conv(cid) or not b or len(b) > 4000: return err("bad message")
-    i = gdb().execute("insert into msgs(conv,uid,body,created) values(?,?,?,?)", (cid, g.u["id"], seal(f"conv-{cid}", b), now())).lastrowid; gdb().commit(); return jsonify(id=i), 201
+    i = gdb().execute("insert into msgs(conv,uid,body,created) values(?,?,?,?)", (cid, g.u["id"], seal(f"conv-{cid}", b), now())).lastrowid
+    recipients=[x[0] for x in gdb().execute("select uid from cmem where conv=? and uid!=?",(cid,g.u["id"]))]
+    gdb().executemany("insert into msg_receipts(msg,uid,delivered,seen) values(?,?,NULL,NULL)",[(i,u) for u in recipients])
+    gdb().commit(); return jsonify(id=i), 201
 
 @app.post("/api/convs/<int:cid>/members")
 @req()
