@@ -1,6 +1,6 @@
 import {icon,VIS_ICON} from './icons.js';
 import {boot,$,api,qs,esc,fmt,ico,toast,modal,ask,stagger,skeleton,press,spin,delegate,sleep,up,dl,cryptor} from './core.js';
-const me=await boot({page:'files',back:false}),app=$('#app');let cwd=qs.get('d')||null,items=[],sel=new Set(),favs=new Set();
+const me=await boot({page:'files',back:!qs.get('d')}),app=$('#app');let cwd=qs.get('d')||null,items=[],sel=new Set(),favs=new Set();
 const href=i=>i.kind=='folder'?`href="/files?d=${i.id}"`:i.mime=='text/x-paste'?`href="/edit?id=${i.id}"`:i.mime=='application/x-bindb-page'?`href="/studio?id=${i.id}"`:'href=# data-o';
 const row=i=>`<div class=item data-id=${i.id}><input type=checkbox data-sel ${sel.has(i.id)?'checked':''}><span class=ico>${ico(i)}</span><a class=nm ${href(i)}>${esc(i.name)}</a>
 <small class=muted>${i.kind=='file'?fmt(i.size)+(i.stored<i.size&&!i.crypt?' → '+fmt(i.stored):''):''}</small>${i.crypt?`<span class="vi t-archive" title="Encrypted with Cryptor">${icon('cryptor')}</span>`:''}
