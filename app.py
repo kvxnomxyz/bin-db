@@ -14,12 +14,12 @@ KF = DIR + "/master.key"
 if not os.path.exists(KF):
     open(KF, "wb").write(os.urandom(32)); os.chmod(KF, 0o600)
 MASTER = open(KF, "rb").read()
-DEF_QUOTA, MAXF = 100 << 20, 64 << 20
+DEF_QUOTA, MAXF = 100 << 20, 2 << 30
 PAGES = {"dashboard", "messages", "communities", "projects", "search", "studio", "login", "register", "files", "edit", "friends", "profile", "dev", "settings", "admin", "tos", "privacy"}
 RESERVED = PAGES | set("api raw img static app me u www index paste pastes studio dashboard messages communities projects search".split())
 VIS = ("public", "protected", "private", "unlisted")
 app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 96 << 20
+app.config["MAX_CONTENT_LENGTH"] = 2 << 30
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 
 def gdb():
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS apikeys(id INTEGER PRIMARY KEY, uid INT, tok TEXT UNI
 CREATE TABLE IF NOT EXISTS friends(a INT, b INT, status TEXT, since INT, a_close INT DEFAULT 0, b_close INT DEFAULT 0, PRIMARY KEY(a,b));
 CREATE TABLE IF NOT EXISTS convs(id INTEGER PRIMARY KEY, kind TEXT, name TEXT, owner INT, created INT);
 CREATE TABLE IF NOT EXISTS cmem(conv INT, uid INT, PRIMARY KEY(conv,uid));
-CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY, conv INT, uid INT, body BLOB, created INT);
+CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY, conv INT, uid INT, body BLOB, created INT);\nCREATE TABLE IF NOT EXISTS msg_receipts(msg INT, uid INT, delivered INT, seen INT, PRIMARY KEY(msg,uid));\nCREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY, uid INT, name TEXT, parent TEXT, mime TEXT, size INT, path TEXT, created INT);
 CREATE TABLE IF NOT EXISTS comms(id INTEGER PRIMARY KEY, slug TEXT UNIQUE COLLATE NOCASE, name TEXT, about TEXT, vis TEXT, owner INT, created INT);
 CREATE TABLE IF NOT EXISTS cmm(comm INT, uid INT, role TEXT, PRIMARY KEY(comm,uid));
 CREATE TABLE IF NOT EXISTS cposts(id INTEGER PRIMARY KEY, comm INT, uid INT, title TEXT, body BLOB, created INT);
@@ -186,7 +186,44 @@ def img(un, kind):
     if request.headers.get("If-None-Match") == et: return Response(status=304, headers={"ETag": et})
     r = Response(unpack(u["id"], h), mimetype=m); r.headers["ETag"] = et; r.headers["Cache-Control"] = "public,max-age=3600,stale-while-revalidate=86400"; return r
 
-# ---- items ----
+
+@app.post("/api/upload/init")
+@req()
+def upload_init():
+    j=J(); size=int(j.get("size",0)); parent=j.get("parent") or None
+    if size<1 or size>MAXF:return err("file size must be between 1 byte and 2GB",413)
+    d=udb(g.u["id"])
+    if parent and not d.execute("select 1 from items where id=? and kind='folder'",(parent,)).fetchone():return err("bad parent",404)
+    upid=nid(); path=os.path.join(udir(g.u["id"]),"uploads",upid)
+    os.makedirs(os.path.dirname(path),exist_ok=True)
+    open(path,"wb").close();os.chmod(path,0o600)
+    gdb().execute("insert into uploads(id,uid,name,parent,mime,size,path,created) values(?,?,?,?,?,?,?,?)",(upid,g.u["id"],clean(j.get("name")),parent,str(j.get("mime") or "application/octet-stream"),size,path,now()));gdb().commit()
+    return jsonify(id=upid,chunk=8<<20),201
+
+@app.put("/api/upload/<upid>")
+@req()
+def upload_chunk(upid):
+    r=q1("select * from uploads where id=? and uid=?",upid,g.u["id"])
+    if not r:return err("upload not found",404)
+    off=int(request.args.get("off",-1));data=request.get_data()
+    if off<0 or off+len(data)>r["size"] or len(data)>8<<20:return err("invalid chunk")
+    if os.path.getsize(r["path"])!=off:return err("chunk offset mismatch",409)
+    with open(r["path"],"ab") as f:f.write(data)
+    return jsonify(offset=off+len(data))
+
+@app.post("/api/upload/<upid>/finish")
+@req()
+def upload_finish(upid):
+    r=q1("select * from uploads where id=? and uid=?",upid,g.u["id"])
+    if not r:return err("upload not found",404)
+    if not os.path.exists(r["path"]) or os.path.getsize(r["path"])!=r["size"]:return err("upload is incomplete",409)
+    data=open(r["path"],"rb").read();d=udb(g.u["id"])
+    try:i=put_file(g.u,d,data,r["name"],r["parent"],r["mime"])
+    except OverflowError:return err("quota exceeded: not enough free storage",413)
+    os.remove(r["path"]);gdb().execute("delete from uploads where id=?",(upid,));gdb().commit()
+    log(g.u["id"],"upload",r["name"]);return jsonify(id=i),201
+
+\n# ---- items ----
 def clean(n): return re.sub(r"[/\\]", "_", str(n or "").strip())[:120] or "untitled"
 def nid(): return secrets.token_urlsafe(6)
 def idict(i): return {k: i[k] for k in ("id", "parent", "name", "kind", "vis", "mime", "size", "stored", "created", "crypt", "cdn", "site")}
@@ -225,7 +262,7 @@ def put_file(u, d, data, name, parent, mime, vis="private", crypt=0):
 def upload():
     data = request.get_data(); name = clean(request.args.get("name")); p = request.args.get("parent") or None
     if not data: return err("empty file")
-    if len(data) > MAXF: return err("file too large (64MB max)", 413)
+    if len(data) > MAXF: return err("file exceeds the 2GB server limit", 413)
     d = udb(g.u["id"])
     if p and not d.execute("select 1 from items where id=? and kind='folder'", (p,)).fetchone(): return err("bad parent", 404)
     mime = "text/x-paste" if name.endswith(".paste") else "application/x-bindb-page" if name.endswith(".page") else mimetypes.guess_type(name)[0] or (request.content_type or "application/octet-stream").split(";")[0]
@@ -597,13 +634,17 @@ def conv_new():
 
 def in_conv(cid): return q1("select c.* from convs c join cmem m on m.conv=c.id where c.id=? and m.uid=?", cid, g.u["id"])
 
-@app.get("/api/convs/<int:cid>/msgs")
+
+def mark_seen(cid,uid):
+    gdb().execute("insert into msg_receipts(msg,uid,delivered,seen) select id,?,?,? from msgs where conv=? and uid!=? on conflict(msg,uid) do update set delivered=coalesce(msg_receipts.delivered,excluded.delivered),seen=excluded.seen",(uid,now(),now(),cid,uid))
+\n@app.get("/api/convs/<int:cid>/msgs")
 @req()
 def msgs_get(cid):
     if not in_conv(cid): return err("not found", 404)
+    mark_seen(cid,g.u["id"]);gdb().commit()
     r = gdb().execute("select m.*,u.name un from msgs m join users u on u.id=m.uid where conv=? and m.id>? order by m.id limit 200", (cid, int(request.args.get("after", 0)))).fetchall()
     mem = [x["name"] for x in gdb().execute("select u.name from cmem m join users u on u.id=m.uid where conv=?", (cid,))]
-    return jsonify(members=mem, msgs=[dict(id=m["id"], user=m["un"], body=unseal(f"conv-{cid}", m["body"]), at=m["created"]) for m in r])
+    return jsonify(members=mem, msgs=[dict(id=m["id"], user=m["un"], body=unseal(f"conv-{cid}", m["body"]), at=m["created"], seen=bool(q1("select 1 from msg_receipts where msg=? and seen is not null",(m["id"],)))) for m in r])
 
 @app.post("/api/convs/<int:cid>/msgs")
 @req()
