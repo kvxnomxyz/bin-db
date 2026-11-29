@@ -473,7 +473,7 @@ def raw(un, key):
     d = udb(o["id"]); it = find(d, key); v = cur()
     if not it or it["kind"] != "file" or can(o, d, it, v, request.args.get("pw") or request.headers.get("X-Item-Pw")) != "ok": abort(404)
     if v and v.get("api_scopes") is not None and "download" not in v["api_scopes"].split(","): abort(403)
-    dl = request.args.get("dl") == "1
+    dl = request.args.get("dl") == "1"
     if dl and v and v["id"] == o["id"]: log(o["id"], "download", it["name"])
     return serve(o, it, "dl" if dl else "view")
 
